@@ -47,12 +47,19 @@ class PaymentInitiateView(APIView):
 
     def post(self, request, order_id):
         try:
-           
             order = Order.objects.get(id=order_id, user=request.user)
             payment_url = initiate_sslcommerz_payment(order, request.user, request)
-            return Response({"payment_url": payment_url}, status=status.HTTP_200_OK)
+            
+            if payment_url:
+                return Response({"payment_url": payment_url}, status=status.HTTP_200_OK)
+            else:
+                return Response(
+                    {"error": "SSLCommerz পেমেন্ট ইউআরএল তৈরি করতে ব্যর্থ হয়েছে। টার্মিনাল লগ দেখুন।"}, 
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+                
         except Order.DoesNotExist:
-            return Response({"error": "অর্ডারটি পাওয়া যায়নি!"}, status=status.HTTP_404_NOT_FOUND)
+            return Response({"error": "অর্ডারটি পাওয়া যায়নি!"}, status=status.HTTP_404_NOT_FOUND)
 
 
 class PaymentSuccessView(APIView):
@@ -63,13 +70,16 @@ class PaymentSuccessView(APIView):
         if not tran_id:
             return Response({"error": "Invalid Data"}, status=status.HTTP_400_BAD_REQUEST)
 
-        order_id = tran_id.replace('TXN-', '')
         try:
+            
+            parts = tran_id.split('-')
+            order_id = parts[1] 
+
             order = Order.objects.get(id=order_id)
             order.payment_status = Order.PaymentStatusChoices.PAID
             order.status = Order.StatusChoices.PROCESSING
             order.transaction_id = tran_id
             order.save()
-            return Response({"message": "পেমেন্ট সফলভাবে সম্পন্ন হয়েছে!"}, status=status.HTTP_200_OK)
-        except Order.DoesNotExist:
-            return Response({"error": "অর্ডার পাওয়া যায়নি!"}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"message": "পেমেন্ট সফলভাবে সম্পন্ন হয়েছে!"}, status=status.HTTP_200_OK)
+        except (Order.DoesNotExist, IndexError):
+            return Response({"error": "অর্ডার পাওয়া যায়নি!"}, status=status.HTTP_400_BAD_REQUEST)
